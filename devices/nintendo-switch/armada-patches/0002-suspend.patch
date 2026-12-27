@@ -1,20 +1,8 @@
 Nintendo Switch power key and a faster wake
 
---- a/usr/libexec/armada/suspend-dispatch
-+++ b/usr/libexec/armada/suspend-dispatch
-@@ -11,7 +11,8 @@
-     exec "$fake_suspend" sleep
- fi
- 
--if [[ "$mode" != "s2idle" ]]; then
-+# deep: Tegra210 SC7 (the Nintendo Switch), through bl31's PSCI SYSTEM_SUSPEND.
-+if [[ "$mode" != "s2idle" && "$mode" != "deep" ]]; then
-     echo "suspend-dispatch: invalid sleep mode $mode; using fake suspend" >&2
-     exec "$fake_suspend" sleep
- fi
 --- a/usr/libexec/armada/fake-suspend
 +++ b/usr/libexec/armada/fake-suspend
-@@ -147,7 +147,8 @@
+@@ -147,7 +147,8 @@ power_device() {
      for dev in /dev/input/event*; do
          [[ -e "$dev" ]] || continue
          name="$(cat "/sys/class/input/$(basename "$dev")/device/name" 2>/dev/null)" || continue
@@ -24,9 +12,45 @@ Nintendo Switch power key and a faster wake
      done
      return 1
  }
-@@ -288,14 +289,18 @@
+@@ -263,6 +264,25 @@ unfreeze_processes() {
+     kill -CONT -1 2>/dev/null || true
+ }
+ 
++# armada-power caps the CPU at its lowest clock while asleep and restores it
++# too slowly at that clock, so the caps are saved and put back directly.
++save_cpu_caps() {
++    local p
++    for p in /sys/devices/system/cpu/cpufreq/policy*; do
++        [[ -r "$p/scaling_max_freq" ]] || continue
++        echo "$p $(<"$p/scaling_min_freq") $(<"$p/scaling_max_freq")"
++    done > "$SAVE_DIR/cpu-caps"
++}
++
++restore_cpu_caps() {
++    local p min max
++    [[ -r "$SAVE_DIR/cpu-caps" ]] || return 0
++    while read -r p min max; do
++        echo "$max" > "$p/scaling_max_freq" 2>/dev/null || true
++        echo "$min" > "$p/scaling_min_freq" 2>/dev/null || true
++    done < "$SAVE_DIR/cpu-caps"
++}
++
+ do_suspend() {
+     log "entering fake suspend"
+     mkdir -p "$SAVE_DIR"
+@@ -275,6 +295,7 @@ do_suspend() {
+     freeze_processes
+     # Radio suspend disabled until we can improve resume speed (currently takes 30+ seconds)
+     # suspend_radios
++    save_cpu_caps
+     if ! timeout 10 /usr/bin/armada-power suspend; then
+         log "armada-power suspend failed; aborting fake suspend"
+         do_resume
+@@ -287,15 +308,20 @@ do_resume() {
+     # Idempotent: a trap-fired resume after the explicit one is a no-op.
      [[ -f "$STATE_FLAG" ]] || return 0
      log "leaving fake suspend"
++    restore_cpu_caps
      resume_runtime_pm
 -    timeout 10 /usr/bin/armada-power resume || log "armada-power resume timed out"
 -    # Radio suspend disabled until we can improve resume speed (currently takes 30+ seconds)
@@ -34,7 +58,7 @@ Nintendo Switch power key and a faster wake
 +    # Thaw first (gamescope runs in app.slice and cannot wake the panel while
 +    # frozen), then screen and input, so the wake press shows at once: a second
 +    # press on a still-dark screen would start another sleep. armada-power
-+    # (a Python client) runs last: with the CPU still capped it takes seconds.
++    # (a Python client) runs last so it does not delay the screen.
      unfreeze_processes
 +    display_on
      unblock_input
@@ -47,3 +71,15 @@ Nintendo Switch power key and a faster wake
      rm -f "$STATE_FLAG"
      rm -rf "$SAVE_DIR"
  }
+--- a/usr/libexec/armada/suspend-dispatch
++++ b/usr/libexec/armada/suspend-dispatch
+@@ -11,7 +11,8 @@ if [[ "$mode" == "fake" ]]; then
+     exec "$fake_suspend" sleep
+ fi
+ 
+-if [[ "$mode" != "s2idle" ]]; then
++# deep: Tegra210 SC7 (the Nintendo Switch), through bl31's PSCI SYSTEM_SUSPEND.
++if [[ "$mode" != "s2idle" && "$mode" != "deep" ]]; then
+     echo "suspend-dispatch: invalid sleep mode $mode; using fake suspend" >&2
+     exec "$fake_suspend" sleep
+ fi
