@@ -1,0 +1,141 @@
+#!/usr/bin/python3
+"""Recover the session after nouveau kills a GPU channel.
+
+A process whose channel is killed stops rendering for good and nothing
+notices, so the screen stays frozen until a forced power off. A dead game is
+closed, a dead Steam interface is restarted, and a dead compositor restarts
+the session.
+"""
+import os
+import re
+import signal
+import subprocess
+import time
+
+KMSG = os.environ.get("ARMADA_KMSG", "/dev/kmsg")
+PROC = os.environ.get("ARMADA_PROC", "/proc")
+ERRORED = re.compile(r"nouveau .*fifo:.*:\[.*\[(\d+)\]\] errored - disabling channel")
+KILLED = re.compile(r"nouveau \S+: (.+)\[(\d+)\]: channel \d+ killed!")
+SESSION_COMMS = {"gamescope", "gamescope-wl", "Xwayland", "steam"}
+COOLDOWN = 60
+
+
+def read(pid, name):
+    try:
+        with open(f"{PROC}/{pid}/{name}", "rb") as f:
+            return f.read()
+    except OSError:
+        return b""
+
+
+def status_field(pid, field):
+    for line in read(pid, "status").splitlines():
+        if line.startswith(field.encode() + b":"):
+            return int(line.split()[1])
+    return 0
+
+
+def comm(pid):
+    return read(pid, "comm").decode(errors="replace").strip()
+
+
+def pids():
+    return [int(p) for p in os.listdir(PROC) if p.isdigit()]
+
+
+def game_reaper(pid):
+    while pid > 1:
+        if comm(pid) == "reaper":
+            args = read(pid, "cmdline").split(b"\0")
+            if b"SteamLaunch" in args:
+                return pid
+        pid = status_field(pid, "PPid")
+    return 0
+
+
+def descendants(root):
+    children = {}
+    for pid in pids():
+        children.setdefault(status_field(pid, "PPid"), []).append(pid)
+    found, queue = [], [root]
+    while queue:
+        for child in children.get(queue.pop(), []):
+            found.append(child)
+            queue.append(child)
+    return found
+
+
+def decide(thread, owner):
+    """Return (action, pids) for a killed channel."""
+    for tid in (thread, owner):
+        pid = status_field(tid, "Tgid") if tid else 0
+        if not pid:
+            continue
+        reaper = game_reaper(pid)
+        if reaper:
+            return "close-game", descendants(reaper)
+        name = comm(pid)
+        if name == "steamwebhelper":
+            return "restart-interface", [p for p in pids() if comm(p) == name]
+        if name in SESSION_COMMS:
+            return "restart-session", []
+    return "ignore", []
+
+
+def act(action, targets):
+    if action in ("close-game", "restart-interface"):
+        for pid in targets:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+    elif action == "restart-session":
+        subprocess.run(["systemctl", "--no-block", "restart", "sddm.service"], check=False)
+
+
+def records(fd):
+    pending = b""
+    while True:
+        try:
+            chunk = os.read(fd, 8192)
+        except BrokenPipeError:
+            continue    # the ring buffer overran the reader
+        if not chunk:
+            return
+        pending += chunk
+        *lines, pending = pending.split(b"\n")
+        for line in lines:
+            head, sep, message = line.decode(errors="replace").partition(";")
+            prefix = head.split(",")[0]
+            if sep and prefix.isdigit() and int(prefix) >> 3 == 0:
+                yield message
+
+
+def main():
+    fd = os.open(KMSG, os.O_RDONLY)
+    try:
+        os.lseek(fd, 0, os.SEEK_END)
+    except OSError:
+        pass
+    thread = 0
+    done = {}
+    for message in records(fd):
+        errored = ERRORED.search(message)
+        if errored:
+            thread = int(errored.group(1))
+            continue
+        killed = KILLED.search(message)
+        if not killed:
+            continue
+        action, targets = decide(thread, int(killed.group(2)))
+        thread = 0
+        now = time.monotonic()
+        if action != "ignore" and now - done.get(action, -COOLDOWN) < COOLDOWN:
+            action, targets = "ignore", []
+        print(f"GPU channel of {killed.group(1)} killed: {action}", flush=True)
+        act(action, targets)
+        done[action] = now
+
+
+if __name__ == "__main__":
+    main()

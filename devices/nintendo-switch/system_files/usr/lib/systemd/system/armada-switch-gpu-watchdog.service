@@ -1,0 +1,10 @@
+[Unit]
+Description=Nintendo Switch: recover the session after a GPU channel is killed
+
+[Service]
+ExecStart=/usr/libexec/armada-switch/gpu-watchdog
+Restart=on-failure
+MemoryMax=48M
+
+[Install]
+WantedBy=multi-user.target

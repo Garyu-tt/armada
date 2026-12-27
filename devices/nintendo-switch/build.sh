@@ -169,7 +169,7 @@ chmod 0755 /usr/libexec/armada-switch/*
 systemctl enable armada-switch-boot-sync.service armada-switch-growfs.service armada-switch-wifi-no-sae.path \
     armada-switch-bluetooth.service armada-switch-auto-brightness.service \
     armada-switch-joycon-procon.service armada-switch-game-memory.service \
-    armada-switch-sysext-modules.service
+    armada-switch-sysext-modules.service armada-switch-gpu-watchdog.service
 
 # Services with nothing to do on a Switch: crash reporting (systemd-coredump
 # stays), SMART on an SD card, LVM/RAID, printing, NFS, LUKS/TPM, and the

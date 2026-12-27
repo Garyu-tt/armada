@@ -124,6 +124,9 @@ quiet:
 - **MGLRU with a 1 s minimum working-set age**: under memory pressure the
   kernel ends the largest process instead of evicting everything and
   re-reading it from the card for minutes.
+- **`gpu-watchdog`**: a killed nouveau channel leaves its process unable to
+  draw and the screen frozen. The watchdog reads the kernel log and closes the
+  game, restarts `steamwebhelper`, or restarts the session for the compositor.
 - **`game-memory`**: while a game runs, Steam's idle interface
   (steamwebhelper, Decky, mangoapp) is paged out to zram with
   `process_madvise(MADV_PAGEOUT)`; it pages back in when the Steam menu opens.
