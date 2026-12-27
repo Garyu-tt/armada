@@ -55,3 +55,6 @@ imported one deviates from its source.
 - `patches/0021-iio-imu-inv_icm42607-add-a-triggered-buffer.patch`
   source: armada
   notes: Buffered sampling for the ICM-42607P, which InputPlumber needs for gyro.
+- `patches/0022-arm64-tegra-vali-configure-the-pinmux.patch`
+  source: armada
+  notes: Lite pin configuration with values from the switchroot L4T Hoag device tree.

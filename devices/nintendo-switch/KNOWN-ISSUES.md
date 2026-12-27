@@ -1,7 +1,7 @@
 # Known issues
 
-Tested on the Switch OLED only. V1, V2 and Lite are untested; their issues
-are unknown.
+Tested on the Switch OLED, and partly on one Lite (boot, Steam, Wi-Fi, GPU,
+fan). V1 and V2 are untested; their issues are unknown.
 
 ## Everywhere
 

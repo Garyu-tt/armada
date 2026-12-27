@@ -31,7 +31,7 @@ project, switchroot or Nintendo.
 | --- | --- | --- |
 | Switch OLED (2021, "Aula") | `tegra210b01-fric` | Tested: boots, Game Mode, Desktop Mode, Wi-Fi, Bluetooth, audio, touch, Joy-Cons, gyro, fan, brightness |
 | Switch V2 (2019, Mariko) | `tegra210b01-odin` | Untested |
-| Switch Lite (2019) | `tegra210b01-vali` | Untested |
+| Switch Lite (2019) | `tegra210b01-vali` | Partly tested: boots to Steam, Wi-Fi, GPU |
 | Switch V1 (2017, Erista) | `tegra210-odin` | Untested |
 
 U-Boot picks the right device tree at boot. A V1 console must be able to run
